@@ -3,7 +3,7 @@ import pytest
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 from engine.certificates import create_fleet_authority
-from engine.revocation import create_crl, revoke_vehicle, sign_crl
+from engine.revocation import create_crl, sign_crl, revoke_vehicle
 
 from engine.group_keys import (
     generate_vehicle_key_pair,
@@ -82,10 +82,14 @@ def test_authorised_vehicle_receives_group_key():
     )
 
     recovered = receive_group_key(
-        package, vehicle_private
+        package,
+        vehicle_private,
+        authority_public,
+
     )
 
     assert recovered == group_key
+
 
 
 def test_revoked_vehicle_cannot_receive_group_key():
@@ -97,6 +101,7 @@ def test_revoked_vehicle_cannot_receive_group_key():
     crl = create_crl()
     revoke_vehicle(crl, "VEHICLE-001")
     sign_crl(crl, authority_private)
+
 
     with pytest.raises(ValueError, match="Revoked vehicle"):
         distribute_group_key(
@@ -129,4 +134,60 @@ def test_invalid_crl_rejected():
             1,
             crl,
             wrong_public,
+        )
+def test_tampered_group_key_package_rejected():
+    authority_private, authority_public = create_fleet_authority()
+    vehicle_private, vehicle_public = generate_vehicle_key_pair()
+
+    group_key = AESGCM.generate_key(bit_length=256)
+
+    crl = create_crl()
+    sign_crl(crl, authority_private)
+
+    package = distribute_group_key(
+        group_key,
+        authority_private,
+        vehicle_public,
+        "VEHICLE-001",
+        "GROUP-01",
+        1,
+        crl,
+        authority_public,
+    )
+
+    package["group_id"] = "GROUP-02"
+
+    with pytest.raises(ValueError, match="unauthenticated"):
+        receive_group_key(
+            package,
+            vehicle_private,
+            authority_public,
+        )
+
+
+def test_wrong_authority_rejected():
+    authority_private, authority_public = create_fleet_authority()
+    _, wrong_authority_public = create_fleet_authority()
+
+    vehicle_private, vehicle_public = generate_vehicle_key_pair()
+
+    crl = create_crl()
+    sign_crl(crl, authority_private)
+
+    package = distribute_group_key(
+        AESGCM.generate_key(bit_length=256),
+        authority_private,
+        vehicle_public,
+        "VEHICLE-001",
+        "GROUP-01",
+        1,
+        crl,
+        authority_public,
+    )
+
+    with pytest.raises(ValueError, match="unauthenticated"):
+        receive_group_key(
+            package,
+            vehicle_private,
+            wrong_authority_public,
         )
