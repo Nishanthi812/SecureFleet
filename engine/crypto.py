@@ -1,3 +1,6 @@
+
+import os
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import (
     Ed25519PrivateKey,
@@ -32,4 +35,41 @@ def export_public_key(public_key) -> bytes:
     return public_key.public_bytes(
         encoding=serialization.Encoding.PEM,
         format=serialization.PublicFormat.SubjectPublicKeyInfo,
+    )
+def generate_group_key() -> bytes:
+    """Generate a 256-bit AES group key."""
+    return AESGCM.generate_key(bit_length=256)
+
+
+def encrypt_message(
+    key: bytes,
+    plaintext: bytes,
+    associated_data: bytes = None,
+) -> tuple:
+    """Encrypt a message using AES-256-GCM."""
+    aesgcm = AESGCM(key)
+    nonce = os.urandom(12)
+
+    ciphertext = aesgcm.encrypt(
+        nonce,
+        plaintext,
+        associated_data,
+    )
+
+    return nonce, ciphertext
+
+
+def decrypt_message(
+    key: bytes,
+    nonce: bytes,
+    ciphertext: bytes,
+    associated_data: bytes = None,
+) -> bytes:
+    """Decrypt and authenticate an AES-GCM message."""
+    aesgcm = AESGCM(key)
+
+    return aesgcm.decrypt(
+        nonce,
+        ciphertext,
+        associated_data,
     )
